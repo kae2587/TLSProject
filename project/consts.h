@@ -1,3 +1,4 @@
+
 #pragma once
 
 #include <arpa/inet.h>
@@ -20,7 +21,7 @@
 #define CLIENT_SERVER_HELLO_AWAIT 3
 #define SERVER_FINISHED_AWAIT 6
 #define CLIENT_FINISHED_SEND 7
-#define DATA_STATE 8
+#define DATA_STATE 8 
 
 // Security sizes
 #define NONCE_SIZE 32

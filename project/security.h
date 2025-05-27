@@ -3,6 +3,10 @@
 #include <stdint.h>
 #include <unistd.h>
 
+
+// the shared handshake state machine variable
+extern int state_sec;
+
 // Initialize security layer
 void init_sec(int initial_state, char* host, bool bad_mac);
 
