@@ -36,6 +36,18 @@ void init_sec(int initial_state, char* host, bool bad_mac) {
     } else if (state_sec == SERVER_CLIENT_HELLO_AWAIT) {
     //    load_private_key("server.key");                     // Server loads its private key
     //     load_ca_public_key("ca.pub");   
+        print("Initializing server security context...");
+
+        // Load private key (used to sign Server Hello)
+        load_private_key("server_key.bin");
+    
+        // Load server certificate (will be included in Server Hello)
+        load_certificate("server_cert.bin");
+    
+        // Generate ephemeral EC key pair for this session (used in Server Hello)
+        generate_private_key();  // this sets ec_priv_key internally
+        derive_public_key();     // this sets public_key and pub_key_size
+
     }
 }
 
