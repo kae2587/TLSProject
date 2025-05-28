@@ -196,3 +196,24 @@ void hmac(uint8_t* digest, const uint8_t* data, size_t size) {
     unsigned int mac_size = MAC_SIZE;
     HMAC(EVP_sha256(), mac_key, SECRET_SIZE, data, size, digest, &mac_size);
 }
+
+int verify_hmac(const uint8_t* expected_digest, const uint8_t* data, size_t size)
+{
+    // Buffer to store the HMAC 
+    uint8_t computed_digest[MAC_SIZE];
+    unsigned int mac_size = MAC_SIZE;
+
+    // Compute HMAC-SHA256 of the data using our shared MAC key
+
+    HMAC(EVP_sha256(), mac_key, SECRET_SIZE, data, size, computed_digest, &mac_size);
+    
+    // Constant time comparison to prevent the timing attacks
+    int result = 0;
+    for (int i = 0; i < MAC_SIZE; i++)
+    {
+        // XOR each byte: if they match, result stays 0, if anything is different, resukt is nt 0
+        result |= expected_digest[i] ^ computed_digest[i];
+    }
+
+    return result == 0 ? 1 : 0; // REturns 1 if valid otherwise 0
+}
