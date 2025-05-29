@@ -1,0 +1,3 @@
+SEND CLIENT HELLO
+RECEIVED SERVER HELLO
+Error: invalid certificate authority public key filename

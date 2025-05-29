@@ -1,0 +1,3 @@
+SEND CLIENT HELLO
+RECEIVED SERVER HELLO
+Error: DNS name mismatch — expected "localhost", got "example.com"

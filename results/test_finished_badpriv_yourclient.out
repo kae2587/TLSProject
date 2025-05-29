@@ -1,0 +1,3 @@
+SEND CLIENT HELLO
+RECEIVED SERVER HELLO
+❌ Handshake signature is invalid

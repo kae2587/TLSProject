@@ -6,11 +6,18 @@
 #include "io.h"
 #include "libsecurity.h"
 
+
+
+
 int state_sec = 0;     // Current state for handshake
 char* hostname = NULL; // For client: storing inputted hostname
 EVP_PKEY* priv_key = NULL; // The current party’s private key 
 tlv* client_hello = NULL; // Store TLC messages
 tlv* server_hello = NULL;
+tlv* finished_tlv = NULL;
+
+uint8_t* MACKEY = NULL;
+uint8_t* ENCKEY = NULL;
 
 uint8_t ts[1000] = {0};
 uint16_t ts_len = 0;
@@ -57,15 +64,34 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
 
         ssize_t len = serialize_tlv(buf, client_hello);
         state_sec = CLIENT_SERVER_HELLO_AWAIT;
+        // client_hello->val = buf;
+        // client_hello->length = len;
+        generate_private_key();
+        priv_key =  get_private_key();
+
+
+
+
         return len;
-         break;
+        break;
+
     }
+
     case SERVER_SERVER_HELLO_SEND: {
-        print("SEND SERVER HELLO");
+
         break;
     }
     case CLIENT_FINISHED_SEND: {
         print("SEND FINISHED");
+
+
+        // Do all the above: derive secret, derive keys, build transcript, wrap in TLVs
+        // Then:
+        ssize_t len = serialize_tlv(buf, finished_tlv);
+        state_sec = DATA_STATE;
+        return len;
+
+
         break;
     }
     case DATA_STATE: {
@@ -84,12 +110,202 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
 void output_sec(uint8_t* buf, size_t length) {
     switch (state_sec) {
     case SERVER_CLIENT_HELLO_AWAIT: { // Server is waiting for a Client Hello
-        client_hello = deserialize_tlv(buf, length);
+      //  client_hello = deserialize_tlv(buf, length);
         break;
     }
-    case CLIENT_SERVER_HELLO_AWAIT: {
-        break;
+
+case CLIENT_SERVER_HELLO_AWAIT: {
+
+
+    print("RECEIVED SERVER HELLO");
+    server_hello = deserialize_tlv(buf, length);
+
+    tlv* server_nonce_tlv = server_hello->children[0];
+    tlv* certificate_tlv  = server_hello->children[1];
+    tlv* ephemeral_pk_tlv = server_hello->children[2];
+    tlv* signature_tlv    = server_hello->children[3];
+
+
+     
+    uint8_t* server_nonce = server_nonce_tlv->val;
+    size_t nonce_len = server_nonce_tlv->length;
+    tlv* cert_dns_name_tlv = certificate_tlv->children[0];  // type 0xA1
+    tlv* cert_pubkey_tlv   = certificate_tlv->children[1];  // type 0x02
+    tlv* cert_sig_tlv      = certificate_tlv->children[2];  // type 0xA2
+
+
+    uint8_t* dns_val  = cert_dns_name_tlv->val;
+    size_t dns_len    = cert_dns_name_tlv->length;
+    uint8_t* pk_val   = cert_pubkey_tlv->val;
+    size_t pk_len     = cert_pubkey_tlv->length;
+    uint8_t* sig_val  = cert_sig_tlv->val;
+    size_t sig_len    = cert_sig_tlv->length;
+
+
+
+    size_t cert_len = certificate_tlv->length;
+    uint8_t* ephemeral_key = ephemeral_pk_tlv->val;
+    size_t ephemeral_len = ephemeral_pk_tlv->length;
+     uint8_t* signature = signature_tlv->val;
+    size_t signature_len  = signature_tlv->length;
+
+
+    // load_ca_public_key("../source/keys/ca_public_key.bin");
+    load_ca_public_key("ca_public_key.bin");
+
+        // Step 1: Serialize the TLVs
+        uint8_t buf[512];
+        size_t offset = 0;
+
+        // The CA signed the full TLV of each child not just the value
+        ssize_t len1 = serialize_tlv(buf + offset, cert_dns_name_tlv);
+        if (len1 < 0) exit(1);
+        offset += len1;
+
+        ssize_t len2 = serialize_tlv(buf + offset, cert_pubkey_tlv);
+        if (len2 < 0) exit(1);
+        offset += len2;
+
+        size_t total_len = offset;
+
+        // Step 2: Call verify
+        if (!verify(sig_val, sig_len, buf, total_len, ec_ca_public_key)) {
+            fprintf(stderr, "Signature is not valid\n");
+            exit(1);
+        } else {
+            printf("Works\n");
+        }
+
+
+
+    //Check that the certifcate has a valid DNS name that matches the client argument
+        char* cert_dns_str = strndup((char*)dns_val, dns_len);
+        if (strcmp(cert_dns_str, hostname) != 0) {
+            fprintf(stderr, "Error: DNS name mismatch — expected \"%s\", got \"%s\"\n", hostname, cert_dns_str);
+            free(cert_dns_str);
+            exit(2);
+        }
+       
+
+    uint8_t buf2[3000];
+    size_t offset2 = 0;
+
+    ssize_t len_client = serialize_tlv(buf2 + offset2, client_hello);
+    if (len_client < 0) exit(1);
+    offset2 += len_client;
+
+    ssize_t len_nonce = serialize_tlv(buf2 + offset2, server_nonce_tlv);
+    if (len_nonce < 0) exit(1);
+    offset2 += len_nonce;
+
+    ssize_t len_cert = serialize_tlv(buf2 + offset2, certificate_tlv);
+    if (len_cert < 0) exit(1);
+    offset2 += len_cert;
+
+    size_t len_ephemeral = serialize_tlv(buf2 + offset2, ephemeral_pk_tlv);
+    if (len_ephemeral < 0) exit(1);
+    offset2 += len_ephemeral;
+
+    load_peer_public_key(cert_pubkey_tlv->val, cert_pubkey_tlv->length);
+
+    if (!verify(signature, signature_len, buf2, offset2, ec_peer_public_key)) {
+        fprintf(stderr, "❌ Handshake signature is invalid\n");
+        exit(3);
+    } else {
+        printf("✅ Handshake signature is valid\n");
     }
+
+  // === Serialize full client_hello and server_hello to use as salt ===
+    uint8_t salt_buf[3000];
+    size_t offset3 = 0;
+
+    ssize_t len_ch = serialize_tlv(salt_buf + offset3, client_hello);
+    if (len_ch < 0) exit(1);
+    offset3 += len_ch;
+
+    ssize_t len_sh = serialize_tlv(salt_buf + offset3, server_hello);
+    if (len_sh < 0) exit(1);
+    offset3 += len_sh;
+
+    // === Derive shared secret and keys ===
+    derive_keys(salt_buf, offset3);
+    MACKEY = return_mac_key();
+    ENCKEY = return_enc_key();
+    printf("✅ Returned MACKEY and ENCKEY\n");
+
+
+
+// // === Construct Finished message with Transcript (HMAC) ===
+//     uint8_t transcript_input[3000];
+//     size_t transcript_len = 0;
+//     transcript_len += serialize_tlv(transcript_input + transcript_len, client_hello);
+//     transcript_len += serialize_tlv(transcript_input + transcript_len, server_hello);
+//      printf("transcript_len is still valid\n");
+
+//     uint8_t digest[32];
+//     unsigned int digest_len = 0;
+//     printf("MACKEY: %p\n", MACKEY);
+// //     if (!HMAC(EVP_sha256(), MACKEY, 32, transcript_input, transcript_len, digest, &digest_len)) {
+// //         fprintf(stderr, "❌ HMAC computation failed\n");
+// //         exit(1);
+        
+// //     }
+// //     printf("HMAC Worked\n");
+
+//     tlv* transcript_tlv = calloc(1, sizeof(tlv));
+//     transcript_tlv->type = 0x04;
+//     transcript_tlv->length = 32;
+//     transcript_tlv->val = malloc(32);
+//     memcpy(transcript_tlv->val, digest, 32);
+//    printf("transcript_tlv\n");
+
+//     finished_tlv = calloc(1, sizeof(tlv));
+//     finished_tlv->type = 0x30;
+//     finished_tlv->length = 1;
+//     finished_tlv->val = NULL;
+//     finished_tlv->children[0] = transcript_tlv;
+//    printf("finished_tlv\n");
+
+
+// === Construct Finished message with Transcript (HMAC) ===
+uint8_t transcript_input[3000];
+size_t transcript_len = 0;
+transcript_len += serialize_tlv(transcript_input + transcript_len, client_hello);
+transcript_len += serialize_tlv(transcript_input + transcript_len, server_hello);
+printf("transcript_len is still valid\n");
+
+uint8_t digest[32];
+printf("MACKEY: %p\n", MACKEY);
+
+// ✅ Correct usage of your hmac() wrapper
+hmac(digest, transcript_input, transcript_len);
+printf("HMAC Worked\n");
+
+tlv* transcript_tlv = calloc(1, sizeof(tlv));
+transcript_tlv->type = 0x04;
+transcript_tlv->length = 32;
+transcript_tlv->val = malloc(32);
+memcpy(transcript_tlv->val, digest, 32);
+printf("transcript_tlv created\n");
+
+finished_tlv = calloc(1, sizeof(tlv));
+finished_tlv->type = 0x30;
+uint8_t temp_buf[64];
+ssize_t len_transcript = serialize_tlv(temp_buf, transcript_tlv);
+if (len_transcript < 0) exit(1);
+
+finished_tlv->length = len_transcript;
+finished_tlv->val = NULL;
+finished_tlv->children[0] = transcript_tlv;
+printf("finished_tlv created\n");
+
+
+    state_sec = CLIENT_FINISHED_SEND;
+  
+   // free(data);
+    break;
+}
+
     case SERVER_FINISHED_AWAIT: {
          break;
     }
@@ -101,3 +317,5 @@ void output_sec(uint8_t* buf, size_t length) {
         break;
     }
 }
+
+

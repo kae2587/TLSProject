@@ -11,6 +11,9 @@ extern uint8_t* public_key;
 extern size_t pub_key_size;
 extern uint8_t* secret;
 
+
+
+
 void load_private_key(const char* filename);
 
 EVP_PKEY* get_private_key();

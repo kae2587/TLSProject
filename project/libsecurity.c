@@ -134,6 +134,8 @@ void derive_keys(const uint8_t* salt, size_t size) {
     EVP_KDF_derive(kctx, mac_key, SECRET_SIZE, NULL);
 
     EVP_KDF_CTX_free(kctx);
+
+
 }
 
 size_t sign(uint8_t* signature, const uint8_t* data, size_t size) {
@@ -196,3 +198,15 @@ void hmac(uint8_t* digest, const uint8_t* data, size_t size) {
     unsigned int mac_size = MAC_SIZE;
     HMAC(EVP_sha256(), mac_key, SECRET_SIZE, data, size, digest, &mac_size);
 }
+
+
+
+uint8_t* return_enc_key() {
+return enc_key;
+
+}
+
+uint8_t* return_mac_key(){
+return mac_key;
+} 
+
