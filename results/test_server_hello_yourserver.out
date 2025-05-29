@@ -1,2 +1,15 @@
 Server listening on port 8095
 Client connected
+Initializing server security context...
+I got here!!
+SEND SERVER HELLO
+my client length: 129
+status: 387
+I got here!!
+SEND SERVER HELLO
+my client length: 129
+status: 387
+I got here!!
+SEND SERVER HELLO
+my client length: 129
+status: 385

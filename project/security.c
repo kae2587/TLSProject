@@ -87,8 +87,85 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
     }
 
     case SERVER_SERVER_HELLO_SEND: {
+    print("SEND SERVER HELLO");
 
-        break;
+    // 1) Nonce TLV
+    uint8_t nonce[NONCE_SIZE];
+    generate_nonce(nonce, NONCE_SIZE);
+    tlv* nonce_tlv = create_tlv(NONCE);
+    add_val(nonce_tlv, nonce, NONCE_SIZE);
+    
+    // 2) Load certificate
+    load_certificate("server_cert.bin");
+    tlv* cert_tlv = create_tlv(CERTIFICATE);
+    add_val(cert_tlv, certificate, cert_size);
+
+    // 3) Generate ephemeral key pair and public key TLV
+    generate_private_key();
+    derive_public_key();
+    tlv* pk_tlv = create_tlv(PUBLIC_KEY);
+    add_val(pk_tlv, public_key, pub_key_size);
+
+    // 4) Sign client_hello || nonce || cert || pubkey
+    uint8_t client_hello_buf[2048];
+    size_t client_hello_len = serialize_tlv(client_hello_buf, client_hello);
+
+    uint8_t nonce_tlv_buf[64];
+    uint8_t cert_tlv_buf[1024];
+    uint8_t pk_tlv_buf[512];
+
+    size_t nonce_len = serialize_tlv(nonce_tlv_buf, nonce_tlv);
+    size_t cert_len = serialize_tlv(cert_tlv_buf, cert_tlv);
+    size_t pk_len = serialize_tlv(pk_tlv_buf, pk_tlv);
+
+    size_t sig_data_len = client_hello_len + nonce_len + cert_len + pk_len;
+    uint8_t* sig_data = malloc(sig_data_len);
+    size_t offset = 0;
+
+    memcpy(sig_data + offset, client_hello_buf, client_hello_len); offset += client_hello_len;
+    memcpy(sig_data + offset, nonce_tlv_buf, nonce_len); offset += nonce_len;
+    memcpy(sig_data + offset, cert_tlv_buf, cert_len); offset += cert_len;
+    memcpy(sig_data + offset, pk_tlv_buf, pk_len);
+
+    uint8_t signature[256];
+    load_private_key("./server_key.bin");
+    size_t sig_len = sign(signature, sig_data, sig_data_len);
+
+
+    tlv* sig_tlv = create_tlv(HANDSHAKE_SIGNATURE);
+    add_val(sig_tlv, signature, sig_len);
+    free(sig_data);
+
+    // 5) Server Hello TLV
+    tlv* server_hello = create_tlv(SERVER_HELLO);
+    add_tlv(server_hello, nonce_tlv);
+    add_tlv(server_hello, cert_tlv);
+    add_tlv(server_hello, pk_tlv);
+    add_tlv(server_hello, sig_tlv);
+
+    // 6) Derive shared secret using client's public key
+    tlv* client_pubkey_tlv = client_hello->children[1];
+    load_peer_public_key(client_pubkey_tlv->val, client_pubkey_tlv->length);
+    derive_secret();
+
+    // 7) Derive enc/mac keys using client_hello || server_hello as salt
+    size_t server_hello_len = server_hello->length;
+    uint8_t* server_hello_bytes = malloc(server_hello_len);
+    serialize_tlv(server_hello_bytes, server_hello);
+
+    uint8_t* salt = malloc(client_hello_len + server_hello_len);
+    memcpy(salt, client_hello_buf, client_hello_len);
+    memcpy(salt + client_hello_len, server_hello_bytes, server_hello_len);
+
+    derive_keys(salt, client_hello_len + server_hello_len);
+
+    free(server_hello_bytes);
+    free(salt);
+
+    state_sec = SERVER_FINISHED_AWAIT;
+    // 8) Serialize and return
+    return serialize_tlv(buf, server_hello);
+    break;
     }
     case CLIENT_FINISHED_SEND: {
         print("SEND FINISHED");
@@ -119,7 +196,11 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
 void output_sec(uint8_t* buf, size_t length) {
     switch (state_sec) {
     case SERVER_CLIENT_HELLO_AWAIT: { // Server is waiting for a Client Hello
-      //  client_hello = deserialize_tlv(buf, length);
+        client_hello = deserialize_tlv(buf, length);
+        
+        break;
+    }
+    case CLIENT_SERVER_HELLO_AWAIT: {
         break;
     }
 

@@ -112,29 +112,32 @@ int main(int argc, char** argv) {
 
     uint8_t buf[2048];
     ssize_t len;
+    socklen_t addr_size = sizeof(struct sockaddr_in);
 
     // 6) Handshake loop
     while (state_sec != DATA_STATE) {
         if (state_sec == SERVER_CLIENT_HELLO_AWAIT ||
             state_sec == SERVER_FINISHED_AWAIT) {
             // read the next message
-            len = read(client_fd, buf, sizeof(buf));
-            if (len <= 0) {
-                perror("read");
-                exit(1);
+            len = recvfrom(client_fd, &buf, sizeof(buf), 0,
+            (struct sockaddr*) &addr, &addr_size);
+            if (len > 0) {
+                output_sec(buf, len);
+                state_sec = SERVER_SERVER_HELLO_SEND;
             }
-            output_sec(buf, len);
         } else {
             // send the next handshake message
             len = input_sec(buf, sizeof(buf));
             if (len <= 0) {
                 fprintf(stderr, "serialize failed\n");
                 exit(1);
+            } else {
+                int status = sendto(client_fd, buf, len, 0,
+                                (struct sockaddr*) &addr, addr_size);
+                fprintf(stderr, "status: %d\n", status);
+
             }
-            if (write(client_fd, buf, len) != len) {
-                perror("write");
-                exit(1);
-            }
+
         }
     }
 
