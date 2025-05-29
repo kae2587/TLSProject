@@ -200,11 +200,8 @@ void output_sec(uint8_t* buf, size_t length) {
         
         break;
     }
-    case CLIENT_SERVER_HELLO_AWAIT: {
-        break;
-    }
 
-case CLIENT_SERVER_HELLO_AWAIT: {
+    case CLIENT_SERVER_HELLO_AWAIT: {
 
 
     print("RECEIVED SERVER HELLO");
