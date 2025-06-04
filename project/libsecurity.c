@@ -231,3 +231,54 @@ int verify_hmac(const uint8_t* expected_digest, const uint8_t* data, size_t size
     return result == 0 ? 1 : 0; // REturns 1 if valid otherwise 0
 }
 
+uint8_t* secure_alloc(size_t size) 
+{
+    uint8_t* buffer = malloc(size);
+    if (buffer)
+    {
+        memset(buffer, 0, size);
+    }
+    return buffer;
+}
+
+void secure_free (uint8_t* buffer, size_t size)
+{
+    if (buffer)
+    {
+        memset (buffer, 0, size);
+        free(buffer);
+    }
+}
+
+size_t get_encrypted_size (size_t plaintext_size)
+{
+    return ((plaintext_size / 16) + 1) * 16;
+}
+
+size_t get_max_plaintext_size(size_t max_payload_size)
+{
+    size_t available = max_payload_size - 4 - 18 - 34 - 4;
+    size_t blocks = available / 16;
+    return (blocks * 16) - 1;
+}
+
+size_t get_data_packet_size(size_t plaintext_size) {
+    size_t encrypted_size = get_encrypted_size(plaintext_size);
+    // DATA TLV header + IV TLV + Ciphertext TLV + MAC TLV
+    return 1 + 1 +                           // Data type + length
+           1 + 1 + IV_SIZE +                 // IV TLV
+           1 + (encrypted_size > 252 ? 3 : 1) + encrypted_size + // Ciphertext TLV
+           1 + 1 + MAC_SIZE;                 // MAC TLV
+}
+
+uint8_t* alloc_data_packet_buffer(size_t plaintext_size) {
+    size_t packet_size = get_data_packet_size(plaintext_size);
+    return secure_alloc(packet_size);
+}
+
+void concat_for_hmac(uint8_t* dest, const uint8_t* iv, size_t iv_size, 
+                     const uint8_t* ciphertext, size_t cipher_size) {
+    memcpy(dest, iv, iv_size);
+    memcpy(dest + iv_size, ciphertext, cipher_size);
+}
+
