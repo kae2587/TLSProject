@@ -53,6 +53,7 @@ void init_sec(int initial_state, char* host, bool bad_mac) {
 
 // This function is called when you're about to send a message (in TLV) in the current state.
 ssize_t input_sec(uint8_t* buf, size_t max_length) {
+    UNUSED(max_length);
     switch (state_sec) {
     case CLIENT_CLIENT_HELLO_SEND: {
         print("SEND CLIENT HELLO");
@@ -73,17 +74,8 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
 
         ssize_t len = serialize_tlv(buf, client_hello);
         state_sec = CLIENT_SERVER_HELLO_AWAIT;
-        // client_hello->val = buf;
-        // client_hello->length = len;
-        generate_private_key();
-        priv_key =  get_private_key();
-
-
-
-
+        
         return len;
-        break;
-
     }
 
     case SERVER_SERVER_HELLO_SEND: {
@@ -131,13 +123,12 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
     load_private_key("./server_key.bin");
     size_t sig_len = sign(signature, sig_data, sig_data_len);
 
-
     tlv* sig_tlv = create_tlv(HANDSHAKE_SIGNATURE);
     add_val(sig_tlv, signature, sig_len);
     free(sig_data);
 
     // 5) Server Hello TLV
-    tlv* server_hello = create_tlv(SERVER_HELLO);
+    server_hello = create_tlv(SERVER_HELLO);
     add_tlv(server_hello, nonce_tlv);
     add_tlv(server_hello, cert_tlv);
     add_tlv(server_hello, pk_tlv);
@@ -149,9 +140,8 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
     derive_secret();
 
     // 7) Derive enc/mac keys using client_hello || server_hello as salt
-    size_t server_hello_len = server_hello->length;
-    uint8_t* server_hello_bytes = malloc(server_hello_len);
-    serialize_tlv(server_hello_bytes, server_hello);
+    uint8_t server_hello_bytes[2048];
+    size_t server_hello_len = serialize_tlv(server_hello_bytes, server_hello);
 
     uint8_t* salt = malloc(client_hello_len + server_hello_len);
     memcpy(salt, client_hello_buf, client_hello_len);
@@ -159,29 +149,79 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
 
     derive_keys(salt, client_hello_len + server_hello_len);
 
-    free(server_hello_bytes);
     free(salt);
 
     state_sec = SERVER_FINISHED_AWAIT;
     // 8) Serialize and return
     return serialize_tlv(buf, server_hello);
-    break;
     }
     case CLIENT_FINISHED_SEND: {
         print("SEND FINISHED");
 
+        // Load server's ephemeral public key to derive shared secret
+        tlv* ephemeral_pk_tlv = server_hello->children[2];
+        load_peer_public_key(ephemeral_pk_tlv->val, ephemeral_pk_tlv->length);
+        derive_secret();
 
-        // Do all the above: derive secret, derive keys, build transcript, wrap in TLVs
-        // Then:
+        // Serialize and send the finished message
         ssize_t len = serialize_tlv(buf, finished_tlv);
         state_sec = DATA_STATE;
         return len;
-
-
-        break;
     }
     case DATA_STATE: {
-        break;
+        // Read data from stdin using input_io
+        uint8_t plaintext[1024];  // Temporary buffer
+        ssize_t data_len = input_io(plaintext, get_max_plaintext_size(1012));
+        
+        if (data_len <= 0) {
+            return 0; // No data to send
+        }
+        
+        // Generate IV
+        uint8_t iv[IV_SIZE];
+        generate_nonce(iv, IV_SIZE);
+        tlv* iv_tlv = create_tlv(IV);
+        add_val(iv_tlv, iv, IV_SIZE);
+        
+        // Encrypt the data
+        uint8_t ciphertext[2048];
+        size_t cipher_len = encrypt_data(iv, ciphertext, plaintext, data_len);
+        tlv* cipher_tlv = create_tlv(CIPHERTEXT);
+        add_val(cipher_tlv, ciphertext, cipher_len);
+        
+        // Calculate MAC over IV + Ciphertext (with TLV headers)
+        uint8_t iv_buf[32];
+        uint8_t cipher_buf[2048];
+        size_t iv_buf_len = serialize_tlv(iv_buf, iv_tlv);
+        size_t cipher_buf_len = serialize_tlv(cipher_buf, cipher_tlv);
+        
+        uint8_t mac_input[2048];
+        memcpy(mac_input, iv_buf, iv_buf_len);
+        memcpy(mac_input + iv_buf_len, cipher_buf, cipher_buf_len);
+        
+        uint8_t digest[MAC_SIZE];
+        hmac(digest, mac_input, iv_buf_len + cipher_buf_len);
+        
+        // Handle incorrect MAC for testing
+        if (inc_mac) {
+            digest[0] ^= 0x01; // Flip a bit to make MAC incorrect
+        }
+        
+        tlv* mac_tlv = create_tlv(MAC);
+        add_val(mac_tlv, digest, MAC_SIZE);
+        
+        // Create DATA TLV
+        tlv* data_tlv = create_tlv(DATA);
+        add_tlv(data_tlv, iv_tlv);
+        add_tlv(data_tlv, cipher_tlv);
+        add_tlv(data_tlv, mac_tlv);
+        
+        ssize_t len = serialize_tlv(buf, data_tlv);
+        
+        // Clean up
+        free_tlv(data_tlv);
+        
+        return len;
     }
     default:
         return 0;
@@ -371,11 +411,82 @@ state_sec = CLIENT_FINISHED_SEND;
 }
 
     case SERVER_FINISHED_AWAIT: {
-         break;
+        print("RECEIVED FINISHED");
+        
+        // Deserialize the finished message
+        tlv* finished = deserialize_tlv(buf, length);
+        if (finished->type != FINISHED) {
+            exit(6); // Unexpected message
+        }
+        
+        // Extract the transcript from the finished message
+        tlv* received_transcript_tlv = finished->children[0];
+        if (received_transcript_tlv->type != TRANSCRIPT || received_transcript_tlv->length != 32) {
+            exit(4); // Bad transcript
+        }
+        
+        // Calculate our own transcript HMAC
+        uint8_t client_hello_buf[2048];
+        size_t client_hello_len = serialize_tlv(client_hello_buf, client_hello);
+        
+        uint8_t server_hello_buf[2048]; 
+        size_t server_hello_len = serialize_tlv(server_hello_buf, server_hello);
+        
+        uint8_t transcript_data[4096];
+        memcpy(transcript_data, client_hello_buf, client_hello_len);
+        memcpy(transcript_data + client_hello_len, server_hello_buf, server_hello_len);
+        
+        uint8_t expected_digest[32];
+        hmac(expected_digest, transcript_data, client_hello_len + server_hello_len);
+        
+        // Compare transcripts
+        if (memcmp(received_transcript_tlv->val, expected_digest, 32) != 0) {
+            exit(4); // Bad transcript
+        }
+        
+        state_sec = DATA_STATE;
+        break;
     }
     case DATA_STATE: {
         tlv* data = deserialize_tlv(buf, length);
-         break;
+        if (data->type != DATA) {
+            exit(6); // Unexpected message
+        }
+        
+        // Extract IV, Ciphertext, and MAC
+        tlv* iv_tlv = data->children[0];
+        tlv* cipher_tlv = data->children[1]; 
+        tlv* mac_tlv = data->children[2];
+        
+        if (iv_tlv->type != IV || cipher_tlv->type != CIPHERTEXT || mac_tlv->type != MAC) {
+            exit(6); // Unexpected message format
+        }
+        
+        // Verify MAC
+        uint8_t iv_buf[32];
+        uint8_t cipher_buf[2048];
+        size_t iv_buf_len = serialize_tlv(iv_buf, iv_tlv);
+        size_t cipher_buf_len = serialize_tlv(cipher_buf, cipher_tlv);
+        
+        uint8_t mac_input[2048];
+        memcpy(mac_input, iv_buf, iv_buf_len);
+        memcpy(mac_input + iv_buf_len, cipher_buf, cipher_buf_len);
+        
+        uint8_t expected_digest[MAC_SIZE];
+        hmac(expected_digest, mac_input, iv_buf_len + cipher_buf_len);
+        
+        if (memcmp(mac_tlv->val, expected_digest, MAC_SIZE) != 0) {
+            exit(5); // Bad MAC
+        }
+        
+        // Decrypt data
+        uint8_t plaintext[2048];
+        size_t plain_len = decrypt_cipher(plaintext, cipher_tlv->val, cipher_tlv->length, iv_tlv->val);
+        
+        // Output decrypted data
+        output_io(plaintext, plain_len);
+        
+        break;
     }
     default:
         break;

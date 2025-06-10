@@ -7,6 +7,8 @@
 #include <openssl/rand.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #define SECRET_SIZE 32
 #define MAC_SIZE 32
