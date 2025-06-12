@@ -1,2 +1,4 @@
 Server listening on port 8085
 Client connected
+Initializing server security context...
+Error: invalid private key filename

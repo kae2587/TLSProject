@@ -19,6 +19,9 @@ uint8_t* ENCKEY = NULL;
 uint8_t ts[1000] = {0};
 uint16_t ts_len = 0;
 
+uint8_t finished_buf[1024];
+ssize_t finished_len = 0;
+
 bool inc_mac = false;  // For testing only: send incorrect MACs
 
 // Sets up the initial security handshake state
@@ -39,10 +42,14 @@ void init_sec(int initial_state, char* host, bool bad_mac) {
         print("Initializing server security context...");
 
         // Load private key (used to sign Server Hello)
-        load_private_key("server_key.bin");
+       // load_private_key("server_key.bin");
+
+        load_private_key("../source/keys/server_key.bin");
     
         // Load server certificate (will be included in Server Hello)
-        load_certificate("server_cert.bin");
+       // load_certificate("server_cert.bin");
+
+        load_certificate("../source/keys/server_cert.bin");
     
         // Generate ephemeral EC key pair for this session (used in Server Hello)
         generate_private_key();  // this sets ec_priv_key internally
@@ -88,20 +95,29 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
     add_val(nonce_tlv, nonce, NONCE_SIZE);
     
     // 2) Load certificate
-    load_certificate("server_cert.bin");
+   // load_certificate("server_cert.bin");
+
+     load_certificate("../source/keys/server_cert.bin");
+    
     tlv* cert_tlv = create_tlv(CERTIFICATE);
     add_val(cert_tlv, certificate, cert_size);
 
     // 3) Generate ephemeral key pair and public key TLV
     generate_private_key();
     derive_public_key();
-    tlv* pk_tlv = create_tlv(PUBLIC_KEY);
-    add_val(pk_tlv, public_key, pub_key_size);
+
+    printf("Server ephemeral public key (%zu bytes):\n", pub_key_size);
+    print_hex(public_key, pub_key_size);
+
+    // uint8_t* pubKey = return_public_key();
+
+     tlv* pk_tlv = create_tlv(PUBLIC_KEY);
+     add_val(pk_tlv, public_key, pub_key_size);
 
     // 4) Sign client_hello || nonce || cert || pubkey
     uint8_t client_hello_buf[2048];
     size_t client_hello_len = serialize_tlv(client_hello_buf, client_hello);
-
+     
     uint8_t nonce_tlv_buf[64];
     uint8_t cert_tlv_buf[1024];
     uint8_t pk_tlv_buf[512];
@@ -119,8 +135,14 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
     memcpy(sig_data + offset, cert_tlv_buf, cert_len); offset += cert_len;
     memcpy(sig_data + offset, pk_tlv_buf, pk_len);
 
+
+
+
     uint8_t signature[256];
-    load_private_key("./server_key.bin");
+    //load_private_key("./server_key.bin");
+     load_private_key("../source/keys/server_key.bin");
+
+
     size_t sig_len = sign(signature, sig_data, sig_data_len);
 
     tlv* sig_tlv = create_tlv(HANDSHAKE_SIGNATURE);
@@ -133,11 +155,13 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
     add_tlv(server_hello, cert_tlv);
     add_tlv(server_hello, pk_tlv);
     add_tlv(server_hello, sig_tlv);
+    
 
     // 6) Derive shared secret using client's public key
     tlv* client_pubkey_tlv = client_hello->children[1];
     load_peer_public_key(client_pubkey_tlv->val, client_pubkey_tlv->length);
     derive_secret();
+    
 
     // 7) Derive enc/mac keys using client_hello || server_hello as salt
     uint8_t server_hello_bytes[2048];
@@ -149,24 +173,36 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
 
     derive_keys(salt, client_hello_len + server_hello_len);
 
+        // Now retrieve your keys
+    MACKEY = return_mac_key();  // This must match the server’s MAC key
+    ENCKEY = return_enc_key();  // This must match the server’s ENC key
+
+        uint8_t combined_buf[4096];
+        memcpy(combined_buf, client_hello_buf, client_hello_len);
+        memcpy(combined_buf + client_hello_len, server_hello_bytes, server_hello_len);
+        size_t combined_len = client_hello_len + server_hello_len;
+
+
+    uint8_t digest[32];  // SHA-256 output is 32 bytes
+    hmac(digest, combined_buf, combined_len);
     free(salt);
 
     state_sec = SERVER_FINISHED_AWAIT;
     // 8) Serialize and return
+
     return serialize_tlv(buf, server_hello);
     }
     case CLIENT_FINISHED_SEND: {
         print("SEND FINISHED");
-
-        // Load server's ephemeral public key to derive shared secret
-        tlv* ephemeral_pk_tlv = server_hello->children[2];
-        load_peer_public_key(ephemeral_pk_tlv->val, ephemeral_pk_tlv->length);
-        derive_secret();
-
+        
         // Serialize and send the finished message
-        ssize_t len = serialize_tlv(buf, finished_tlv);
+        // ssize_t len = serialize_tlv(buf, finished_tlv);
+
+        // state_sec = DATA_STATE;
+        // return len;
+
         state_sec = DATA_STATE;
-        return len;
+        return serialize_tlv(buf, finished_tlv);
     }
     case DATA_STATE: {
         // Read data from stdin using input_io
@@ -243,30 +279,28 @@ void output_sec(uint8_t* buf, size_t length) {
 
     case CLIENT_SERVER_HELLO_AWAIT: {
 
-
     print("RECEIVED SERVER HELLO");
-    server_hello = deserialize_tlv(buf, length);
 
 
-//retrieve all the nested TLVs in server_hello message. This includes nonce, certificate, 
-//server's ephemeral public key, and the handshake over those three TLV's and the client_hello that the 
-//server received
+     server_hello = deserialize_tlv(buf, length);
+
     tlv* server_nonce_tlv = server_hello->children[0];
     tlv* certificate_tlv  = server_hello->children[1];
     tlv* ephemeral_pk_tlv = server_hello->children[2];
     tlv* signature_tlv    = server_hello->children[3];
 
+    tlv* cert_dns_name_tlv = get_tlv(certificate_tlv, DNS_NAME);  // type 0xA1
+    tlv* cert_pubkey_tlv   = get_tlv(certificate_tlv, PUBLIC_KEY);     // type 0x02
+    tlv* cert_sig_tlv      = get_tlv(certificate_tlv, SIGNATURE);       // type 0xA2
 
-    //actual nonce value 
-    uint8_t* server_nonce = server_nonce_tlv->val;
-    //length of the nonce
-    size_t nonce_len = server_nonce_tlv->length;
 
-    // tHe certificate has nested TLV's which includes the DNS name and the public Key, and 
-    // a signature over the DNS name and the public key
-    tlv* cert_dns_name_tlv = certificate_tlv->children[0];  // type 0xA1
-    tlv* cert_pubkey_tlv   = certificate_tlv->children[1];  // type 0x02
-    tlv* cert_sig_tlv      = certificate_tlv->children[2];  // type 0xA2
+    uint8_t *srv_pub = ephemeral_pk_tlv->val;
+    size_t   srv_len = ephemeral_pk_tlv->length;
+    printf("Server ephemeral public key (%zu bytes):\n", srv_len);
+    print_hex(srv_pub, srv_len);
+
+
+
 
     // Actual values stored in the certificate
     uint8_t* dns_val  = cert_dns_name_tlv->val;
@@ -276,136 +310,92 @@ void output_sec(uint8_t* buf, size_t length) {
     uint8_t* sig_val  = cert_sig_tlv->val;
     size_t sig_len    = cert_sig_tlv->length;
 
+    uint8_t ch_buf[2048];
+    ssize_t ch_len = serialize_tlv(ch_buf, client_hello);
+    if (ch_len < 0) exit(1);
 
-    size_t cert_len = certificate_tlv->length;
-    // Actual value of the server’s ephemeral public key
-    uint8_t* ephemeral_key = ephemeral_pk_tlv->val;
-    size_t ephemeral_len = ephemeral_pk_tlv->length;
+    
 
-    // Actual value of the signature
-    uint8_t* signature = signature_tlv->val;
-    size_t signature_len  = signature_tlv->length;
-
-
-    // load_ca_public_key("../source/keys/ca_public_key.bin");
-    load_ca_public_key("ca_public_key.bin");
-
-        
-        uint8_t buf[512];
-        size_t offset = 0;
-        // Serialize the TLVs
-        // The CA signed the full TLV of each child, not just the value of each chile
-        ssize_t len1 = serialize_tlv(buf + offset, cert_dns_name_tlv);
-        if (len1 < 0) exit(1);
-        offset += len1;
-
-        ssize_t len2 = serialize_tlv(buf + offset, cert_pubkey_tlv);
-        if (len2 < 0) exit(1);
-        offset += len2;
-
-        size_t total_len = offset;
-
-        // replicated the data that the server signed over in buf and verify will compute the signature 
-        // and compare it to sig_val
-        if (!verify(sig_val, sig_len, buf, total_len, ec_ca_public_key)) {
-            fprintf(stderr, "Signature is not valid\n");
-            exit(1);
-        } else {
-            printf("Works\n");
-        }
+    uint8_t sh_buf[2048];
+    ssize_t sh_len = serialize_tlv(sh_buf, server_hello);
+    if (sh_len < 0) exit(1);
 
 
 
-    //Check that the certifcate has a valid DNS name that matches the client argument
-        char* cert_dns_str = strndup((char*)dns_val, dns_len);
-        if (strcmp(cert_dns_str, hostname) != 0) {
-            fprintf(stderr, "Error: DNS name mismatch — expected \"%s\", got \"%s\"\n", hostname, cert_dns_str);
-            free(cert_dns_str);
-            exit(2);
-        }
-       
 
-    uint8_t buf2[3000];
-    size_t offset2 = 0;
+    // fprintf(stderr, "\n📦 Serialized server_hello (%zd bytes):\n", sh_len);
+    // print_hex(sh_buf, sh_len);  // Or your own `print_tlv_bytes(sh_buf, sh_len);`
 
-    ssize_t len_client = serialize_tlv(buf2 + offset2, client_hello);
-    if (len_client < 0) exit(1);
-    offset2 += len_client;
+    uint8_t combined_buf[4096];  
+    memcpy(combined_buf, ch_buf, ch_len);
+    memcpy(combined_buf + ch_len, sh_buf, sh_len);
 
-    ssize_t len_nonce = serialize_tlv(buf2 + offset2, server_nonce_tlv);
-    if (len_nonce < 0) exit(1);
-    offset2 += len_nonce;
+    size_t combined_len = ch_len + sh_len;
 
-    ssize_t len_cert = serialize_tlv(buf2 + offset2, certificate_tlv);
-    if (len_cert < 0) exit(1);
-    offset2 += len_cert;
+ 
 
-    size_t len_ephemeral = serialize_tlv(buf2 + offset2, ephemeral_pk_tlv);
-    if (len_ephemeral < 0) exit(1);
-    offset2 += len_ephemeral;
+ 
 
-    // Take some public key sent over the wire and load it as the peer’s public key
-    load_peer_public_key(cert_pubkey_tlv->val, cert_pubkey_tlv->length);
+ 
+    load_peer_public_key(srv_pub, srv_len);
 
-    // replicated the data that the server signed over in buf2 in the handshake signature
-    // and check with the signature that was passed
-    if (!verify(signature, signature_len, buf2, offset2, ec_peer_public_key)) {
-        // fprintf(stderr, "❌ Handshake signature is invalid\n");
-        exit(3);
-    } 
+   // EVP_PKEY* peer_public_key = return_ec_peer_public_key();
 
-  // Serialize full client_hello and server_hello to use as salt 
-    uint8_t salt_buf[3000];
-    size_t offset3 = 0;
+    derive_secret();
 
-    ssize_t len_ch = serialize_tlv(salt_buf + offset3, client_hello);
-    if (len_ch < 0) exit(1);
-    offset3 += len_ch;
+    derive_keys(combined_buf, combined_len);
 
-    ssize_t len_sh = serialize_tlv(salt_buf + offset3, server_hello);
-    if (len_sh < 0) exit(1);
-    offset3 += len_sh;
-
-    // Derive shared secret and keys
-    derive_keys(salt_buf, offset3);
-    MACKEY = return_mac_key();
-    ENCKEY = return_enc_key();
-    printf("✅ Returned MACKEY and ENCKEY\n");
+    // Now retrieve your keys
+    MACKEY = return_mac_key();  // This must match the server’s MAC key
+    ENCKEY = return_enc_key();  // This must match the server’s ENC key
 
 
-uint8_t transcript_input[3000];
-size_t transcript_len = 0;
-transcript_len += serialize_tlv(transcript_input + transcript_len, client_hello);
-transcript_len += serialize_tlv(transcript_input + transcript_len, server_hello);
-//printf("transcript_len is still valid\n");
 
-uint8_t digest[32];
-//printf("MACKEY: %p\n", MACKEY);
+uint8_t digest[32]; 
+ hmac(digest, combined_buf, combined_len);
+
+;
 
 
-hmac(digest, transcript_input, transcript_len);
-//printf("HMAC Worked\n");
 
-tlv* transcript_tlv = calloc(1, sizeof(tlv));
-transcript_tlv->type = 0x04;
-transcript_tlv->length = 32;
-transcript_tlv->val = malloc(32);
-memcpy(transcript_tlv->val, digest, 32);
-//printf("transcript_tlv created\n");
+tlv* transcript_tlv = create_tlv(TRANSCRIPT);  // TRANSCRIPT is 0x04
+add_val(transcript_tlv, digest, 32);           // Adds the HMAC digest
 
-finished_tlv = calloc(1, sizeof(tlv));
-finished_tlv->type = 0x30;
-uint8_t temp_buf[64];
-ssize_t len_transcript = serialize_tlv(temp_buf, transcript_tlv);
-if (len_transcript < 0) exit(1);
 
-finished_tlv->length = len_transcript;
-finished_tlv->val = NULL;
-finished_tlv->children[0] = transcript_tlv;
-//printf("finished_tlv created\n");
+finished_tlv = create_tlv(FINISHED);           // FINISHED is 0x30
+add_tlv(finished_tlv, transcript_tlv);         // Nest transcript_tlv inside
+
+// ssize_t finished_len = serialize_tlv(finished_buf, finished_tlv);
+// if (finished_len < 0) {
+//     fprintf(stderr, "❌ Failed to serialize finished_tlv\n");
+//     exit(1);
+// }
+
+
+
+// fprintf(stderr, "🖨️ Final Finished TLV:\n");
+// print_tlv_bytes(finished_buf, finished_len);
+
+
+    // printf("Finished TLV in output_sec\n");
+    // printf("  Type: 0x%02x\n", finished_tlv->type);
+    // printf("  Length: %zu\n", finished_tlv->length);
+
+    // if ( finished_tlv->children[0]) {
+    //     tlv* transcript = finished_tlv->children[0];
+    //     printf("  └─ Transcript TLV\n");
+    //     printf("     Type: 0x%02x\n", transcript->type);
+    //     printf("     Length: %zu\n", transcript->length);
+    //     printf("     Value (digest): ");
+    //     for (size_t i = 0; i < transcript->length; ++i) {
+    //         printf("%02x ", transcript->val[i]);
+    //     }
+    //     printf("\n");
+    // }
+
 
 // switch state so that client will send finish_tlv in input_sec
-state_sec = CLIENT_FINISHED_SEND;
+    state_sec = CLIENT_FINISHED_SEND;
 
     break;
 }
@@ -419,35 +409,45 @@ state_sec = CLIENT_FINISHED_SEND;
             exit(6); // Unexpected message
         }
         
-        // Extract the transcript from the finished message
-        tlv* received_transcript_tlv = finished->children[0];
-        if (received_transcript_tlv->type != TRANSCRIPT || received_transcript_tlv->length != 32) {
-            exit(4); // Bad transcript
-        }
-        
-        // Calculate our own transcript HMAC
-        uint8_t client_hello_buf[2048];
-        size_t client_hello_len = serialize_tlv(client_hello_buf, client_hello);
-        
-        uint8_t server_hello_buf[2048]; 
-        size_t server_hello_len = serialize_tlv(server_hello_buf, server_hello);
-        
-        uint8_t transcript_data[4096];
-        memcpy(transcript_data, client_hello_buf, client_hello_len);
-        memcpy(transcript_data + client_hello_len, server_hello_buf, server_hello_len);
-        
-        uint8_t expected_digest[32];
-        hmac(expected_digest, transcript_data, client_hello_len + server_hello_len);
-        
-        // Compare transcripts
-        if (memcmp(received_transcript_tlv->val, expected_digest, 32) != 0) {
-            exit(4); // Bad transcript
-        }
-        
-        state_sec = DATA_STATE;
-        break;
+    tlv* received_tlv = finished->children[0];
+    if (!received_tlv ||
+        received_tlv->type != TRANSCRIPT ||
+        received_tlv->length != MAC_SIZE) {
+        exit(4); // Bad transcript format
     }
+    const uint8_t* expected_digest = received_tlv->val;
+    
+    // 3) Re-build client_hello || server_hello
+    uint8_t ch_buf[2048];
+    ssize_t ch_len = serialize_tlv(ch_buf, client_hello);
+    if (ch_len < 0) exit(1);
+
+    uint8_t sh_buf[2048];
+    ssize_t sh_len = serialize_tlv(sh_buf, server_hello);
+    if (sh_len < 0) exit(1);
+
+    size_t transcript_len = (size_t)ch_len + (size_t)sh_len;
+    uint8_t* transcript_data = malloc(transcript_len);
+    if (!transcript_data) exit(1);
+
+    memcpy(transcript_data, ch_buf, ch_len);
+    memcpy(transcript_data + ch_len,  sh_buf, sh_len);
+
+    // 4) Verify HMAC
+    if (!verify_hmac(expected_digest, transcript_data, transcript_len)) {
+        free(transcript_data);
+        exit(4);
+    }
+    free(transcript_data);
+
+    // 5) Success → move to DATA_STATE
+    state_sec = DATA_STATE;
+    break;
+    }
+
+
     case DATA_STATE: {
+
         tlv* data = deserialize_tlv(buf, length);
         if (data->type != DATA) {
             exit(6); // Unexpected message
@@ -494,3 +494,146 @@ state_sec = CLIENT_FINISHED_SEND;
 }
 
 
+
+
+
+
+    // case CLIENT_SERVER_HELLO_AWAIT: {
+
+    // print("RECEIVED SERVER HELLO");
+
+
+//      server_hello = deserialize_tlv(buf, length);
+
+//     tlv* server_nonce_tlv = server_hello->children[0];
+//     tlv* certificate_tlv  = server_hello->children[1];
+//     tlv* ephemeral_pk_tlv = server_hello->children[2];
+//     tlv* signature_tlv    = server_hello->children[3];
+
+//     tlv* cert_dns_name_tlv = get_tlv(certificate_tlv, DNS_NAME);  // type 0xA1
+//     tlv* cert_pubkey_tlv   = get_tlv(certificate_tlv, PUBLIC_KEY);     // type 0x02
+//     tlv* cert_sig_tlv      = get_tlv(certificate_tlv, SIGNATURE);       // type 0xA2
+
+
+//     // Actual values stored in the certificate
+//     uint8_t* dns_val  = cert_dns_name_tlv->val;
+//     size_t dns_len    = cert_dns_name_tlv->length;
+//     uint8_t* pk_val   = cert_pubkey_tlv->val;
+//     size_t pk_len     = cert_pubkey_tlv->length;
+//     uint8_t* sig_val  = cert_sig_tlv->val;
+//     size_t sig_len    = cert_sig_tlv->length;
+
+//     uint8_t ch_buf[2048];
+//     ssize_t ch_len = serialize_tlv(ch_buf, client_hello);
+//     if (ch_len < 0) exit(1);
+
+//     fprintf(stderr, "\n📦 Serialized client_hello Client(%zd bytes):\n", ch_len);
+//     print_hex(ch_buf, ch_len);  // Or your own `print_tlv_bytes(ch_buf, ch_len);`
+
+//     uint8_t sh_buf[2048];
+//     ssize_t sh_len = serialize_tlv(sh_buf, server_hello);
+//     if (sh_len < 0) exit(1);
+//     // fprintf(stderr, "\n📦 Serialized server_hello (%zd bytes):\n", sh_len);
+//     // print_hex(sh_buf, sh_len);  // Or your own `print_tlv_bytes(sh_buf, sh_len);`
+
+//     uint8_t combined_buf[4096];  
+//     memcpy(combined_buf, ch_buf, ch_len);
+//     memcpy(combined_buf + ch_len, sh_buf, sh_len);
+
+//     size_t combined_len = ch_len + sh_len;
+
+//     printf("Combined Buffer (%zu bytes):\n", combined_len);
+//     for (size_t i = 0; i < combined_len; ++i) {
+//         printf("%02x ", combined_buf[i]);
+//         if ((i + 1) % 16 == 0) printf("\n");  // Optional: newline every 16 bytes for readability
+//     }
+//     printf("\n");
+
+
+
+
+
+
+ 
+//     load_peer_public_key(cert_pubkey_tlv->val, cert_pubkey_tlv->length);
+//     derive_secret();
+
+//     derive_keys(combined_buf, combined_len);
+
+//     // Now retrieve your keys
+//     MACKEY = return_mac_key();  // This must match the server’s MAC key
+//     ENCKEY = return_enc_key();  // This must match the server’s ENC key
+
+//     printf("Client MAC Key: ");
+//     for (int i = 0; i < 32; ++i) {
+//         printf("%02x ", MACKEY[i]);
+//     }
+//     printf("\n");
+
+// uint8_t digest[32];  // SHA-256 output is 32 bytes
+//  hmac(digest, combined_buf, combined_len);
+
+
+
+//     // size_t transcript_len = (size_t)ch_len + (size_t)sh_len;
+//     // uint8_t* transcript_data = malloc(transcript_len);
+//     // if (!transcript_data) exit(1);
+
+//     // memcpy(transcript_data, ch_buf, ch_len);
+//     // memcpy(transcript_data + ch_len,  sh_buf, sh_len);
+
+//     // // 4) Verify HMAC
+//     // if (!verify_hmac(expected_digest, transcript_data, transcript_len)) {
+//     //     free(transcript_data);
+//     //     exit(4);
+//     // }
+
+// printf("Client Digest: ");
+// for (int i = 0; i < 32; i++) {
+//     printf("%02x ", digest[i]);
+// }
+// printf("\n");
+
+
+// // 1. Create the Transcript TLV
+// tlv* transcript_tlv = create_tlv(TRANSCRIPT);  // TRANSCRIPT is 0x04
+// add_val(transcript_tlv, digest, 32);           // Adds the HMAC digest
+
+
+// finished_tlv = create_tlv(FINISHED);           // FINISHED is 0x30
+// add_tlv(finished_tlv, transcript_tlv);         // Nest transcript_tlv inside
+
+// // ssize_t finished_len = serialize_tlv(finished_buf, finished_tlv);
+// // if (finished_len < 0) {
+// //     fprintf(stderr, "❌ Failed to serialize finished_tlv\n");
+// //     exit(1);
+// // }
+
+
+
+// // fprintf(stderr, "🖨️ Final Finished TLV:\n");
+// // print_tlv_bytes(finished_buf, finished_len);
+
+
+//     // printf("Finished TLV in output_sec\n");
+//     // printf("  Type: 0x%02x\n", finished_tlv->type);
+//     // printf("  Length: %zu\n", finished_tlv->length);
+
+//     // if ( finished_tlv->children[0]) {
+//     //     tlv* transcript = finished_tlv->children[0];
+//     //     printf("  └─ Transcript TLV\n");
+//     //     printf("     Type: 0x%02x\n", transcript->type);
+//     //     printf("     Length: %zu\n", transcript->length);
+//     //     printf("     Value (digest): ");
+//     //     for (size_t i = 0; i < transcript->length; ++i) {
+//     //         printf("%02x ", transcript->val[i]);
+//     //     }
+//     //     printf("\n");
+//     // }
+
+
+// // switch state so that client will send finish_tlv in input_sec
+//     state_sec = CLIENT_FINISHED_SEND;
+
+//     break;
+// }

@@ -1,15 +1,4 @@
-Server listening on port 8095
+Server listening on port 8091
 Client connected
 Initializing server security context...
-I got here!!
-SEND SERVER HELLO
-my client length: 129
-status: 387
-I got here!!
-SEND SERVER HELLO
-my client length: 129
-status: 387
-I got here!!
-SEND SERVER HELLO
-my client length: 129
-status: 385
+Error: invalid private key filename

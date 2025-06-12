@@ -16,17 +16,18 @@
         },
         {
             "name": "Handshake: Server Hello",
-            "score": 15,
+            "score": 0,
             "max_score": 25,
             "status": "failed",
-            "output": "Your Server Hello is in an unrecognized form.\n",
+            "output": "Your server failed to send over a Server Hello.\n",
             "number": "1.2"
         },
         {
             "name": "Handshake: Finished",
-            "score": 25,
+            "score": 10,
             "max_score": 25,
-            "status": "passed",
+            "status": "failed",
+            "output": "Your Finished message is valid, but your client fails to verify the certificate correctly.\n",
             "number": "1.3"
         },
         {
@@ -34,7 +35,7 @@
             "score": 0,
             "max_score": 15,
             "status": "failed",
-            "output": "Your client didn't encrypt data back to our server correctly.\nWe inputted 500 bytes into your client and we received 37 bytes with a percent difference of 100.0%\nYour client didn't decrypt data from our server correctly.\nWe sent 500 bytes and your client received 175 bytes with a percent difference of 100.0%\n",
+            "output": "Your client didn't encrypt data back to our server correctly.\nWe inputted 500 bytes into your client and we received 0 bytes with a percent difference of 100.0%\nYour client didn't decrypt data from our server correctly.\nWe sent 500 bytes and your client received 40 bytes with a percent difference of 100.0%\n",
             "number": "1.4"
         },
         {
@@ -48,7 +49,7 @@
     ],
     "leaderboard": [],
     "visibility": "visible",
-    "execution_time": "12.06",
-    "score": 50,
+    "execution_time": "11.93",
+    "score": 20,
     "test_output_format": "md"
 }

@@ -108,6 +108,8 @@ void derive_secret() {
     EVP_PKEY_CTX_free(ctx);
 }
 
+
+
 void derive_keys(const uint8_t* salt, size_t size) {
     EVP_KDF* kdf;
     EVP_KDF_CTX* kctx;
@@ -136,8 +138,6 @@ void derive_keys(const uint8_t* salt, size_t size) {
     EVP_KDF_derive(kctx, mac_key, SECRET_SIZE, NULL);
 
     EVP_KDF_CTX_free(kctx);
-
-
 }
 
 size_t sign(uint8_t* signature, const uint8_t* data, size_t size) {
@@ -197,8 +197,10 @@ size_t decrypt_cipher(uint8_t* data, const uint8_t* cipher, size_t size, const u
 }
 
 void hmac(uint8_t* digest, const uint8_t* data, size_t size) {
+
     unsigned int mac_size = MAC_SIZE;
     HMAC(EVP_sha256(), mac_key, SECRET_SIZE, data, size, digest, &mac_size);
+
 }
 
 
@@ -284,3 +286,17 @@ void concat_for_hmac(uint8_t* dest, const uint8_t* iv, size_t iv_size,
     memcpy(dest + iv_size, ciphertext, cipher_size);
 }
 
+
+
+
+uint8_t* return_public_key(){
+
+    return public_key;
+    
+}
+
+EVP_PKEY* return_ec_peer_public_key (){
+
+    return ec_peer_public_key;
+
+}
