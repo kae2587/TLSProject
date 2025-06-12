@@ -1,4 +1,8 @@
 Server listening on port 8085
 Client connected
 Initializing server security context...
-Error: invalid private key filename
+SEND SERVER HELLO
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 31 00 00 00 00 00 00 00 03 00 00 00 00 00 00 00 ff ff ff ff fb ff ff ff fe ff ff ff ff ff ff ff fd ff ff ff 04 00 00 00 00 00 00 00 00 00 
+30 46 02 21 00 e7 e3 2a 2c a7 0d d4 ae dc 6e b4 12 69 b6 7a 29 dd 6d 3e ea 49 50 1d d5 5a 3f d2 44 2e 5f c1 9d 02 21 00 96 77 b5 21 a6 68 e3 a9 b1 62 cd 51 1a 57 af b0 07 ae e7 c6 9a ce 88 f9 ff bf 48 bc 8c d4 96 6e 
+status: 387
+RECEIVED FINISHED

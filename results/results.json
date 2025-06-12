@@ -16,10 +16,9 @@
         },
         {
             "name": "Handshake: Server Hello",
-            "score": 0,
+            "score": 25,
             "max_score": 25,
-            "status": "failed",
-            "output": "Your server failed to send over a Server Hello.\n",
+            "status": "passed",
             "number": "1.2"
         },
         {
@@ -35,7 +34,7 @@
             "score": 0,
             "max_score": 15,
             "status": "failed",
-            "output": "Your client didn't encrypt data back to our server correctly.\nWe inputted 500 bytes into your client and we received 0 bytes with a percent difference of 100.0%\nYour client didn't decrypt data from our server correctly.\nWe sent 500 bytes and your client received 44 bytes with a percent difference of 100.0%\n",
+            "output": "Your client didn't encrypt data back to our server correctly.\nWe inputted 500 bytes into your client and we received 0 bytes with a percent difference of 100.0%\nYour client didn't decrypt data from our server correctly.\nWe sent 500 bytes and your client received 6 bytes with a percent difference of 100.0%\n",
             "number": "1.4"
         },
         {
@@ -43,13 +42,13 @@
             "score": 0,
             "max_score": 15,
             "status": "failed",
-            "output": "Your server didn't decrypt data back from our client correctly.\nWe sent 500 bytes your server received 0 bytes with a percent difference of 100.0%\nYour server didn't encrypt data back to our client correctly.\nWe inputted 500 bytes into your server and we received 0 bytes with a percent difference of 100.0%\n",
+            "output": "Your server didn't decrypt data back from our client correctly.\nWe sent 500 bytes your server received 72 bytes with a percent difference of 100.0%\nYour server didn't encrypt data back to our client correctly.\nWe inputted 500 bytes into your server and we received 0 bytes with a percent difference of 100.0%\n",
             "number": "1.5"
         }
     ],
     "leaderboard": [],
     "visibility": "visible",
-    "execution_time": "13.57",
-    "score": 30,
+    "execution_time": "13.63",
+    "score": 55,
     "test_output_format": "md"
 }

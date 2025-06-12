@@ -1,4 +1,8 @@
 Server listening on port 8095
 Client connected
 Initializing server security context...
-Error: invalid private key filename
+SEND SERVER HELLO
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 31 00 00 00 00 00 00 00 03 00 00 00 00 00 00 00 ff ff ff ff fb ff ff ff fe ff ff ff ff ff ff ff fd ff ff ff 04 00 00 00 00 00 00 00 00 00 
+30 46 02 21 00 82 7b fb a5 d7 98 3f f1 93 36 bc b7 d2 32 cf 6f c8 88 5e 64 04 69 32 92 ec 7b f5 6a 56 70 ae d3 02 21 00 86 8c 0c f6 da b3 1b e4 4a 97 f6 1a 75 41 a8 7c c6 d9 c0 76 0a 1c 39 65 45 06 22 27 cf b8 25 d9 
+status: 387
+RECEIVED FINISHED

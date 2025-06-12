@@ -42,14 +42,14 @@ void init_sec(int initial_state, char* host, bool bad_mac) {
         print("Initializing server security context...");
 
         // Load private key (used to sign Server Hello)
-       // load_private_key("server_key.bin");
+        load_private_key("server_key.bin");
 
-        load_private_key("../source/keys/server_key.bin");
+      //  load_private_key("../source/keys/server_key.bin");
     
         // Load server certificate (will be included in Server Hello)
-       // load_certificate("server_cert.bin");
+        load_certificate("server_cert.bin");
 
-        load_certificate("../source/keys/server_cert.bin");
+       // load_certificate("../source/keys/server_cert.bin");
     
         // Generate ephemeral EC key pair for this session (used in Server Hello)
         generate_private_key();  // this sets ec_priv_key internally
@@ -95,9 +95,9 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
     add_val(nonce_tlv, nonce, NONCE_SIZE);
     
     // 2) Load certificate
-   // load_certificate("server_cert.bin");
+    load_certificate("server_cert.bin");
 
-     load_certificate("../source/keys/server_cert.bin");
+     //load_certificate("../source/keys/server_cert.bin");
     
     tlv* cert_tlv = create_tlv(CERTIFICATE);
     add_val(cert_tlv, certificate, cert_size);
@@ -139,8 +139,8 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
 
 
     uint8_t signature[256];
-    //load_private_key("./server_key.bin");
-     load_private_key("../source/keys/server_key.bin");
+    load_private_key("./server_key.bin");
+     //load_private_key("../source/keys/server_key.bin");
 
 
     size_t sig_len = sign(signature, sig_data, sig_data_len);
@@ -369,32 +369,32 @@ void output_sec(uint8_t* buf, size_t length) {
 
 // replicated the data that the server signed over in buf2 in the handshake signatureand check with the signature that was passed
     // Actual value of the signature
-    uint8_t* signature = signature_tlv->val;
-    size_t signature_len  = signature_tlv->length;
+//     uint8_t* signature = signature_tlv->val;
+//     size_t signature_len  = signature_tlv->length;
 
-   uint8_t buf2[3000];
-    size_t offset2 = 0;
+//    uint8_t buf2[3000];
+//     size_t offset2 = 0;
 
-    ssize_t len_client = serialize_tlv(buf2 + offset2, client_hello);
-    if (len_client < 0) exit(1);
-    offset2 += len_client;
+//     ssize_t len_client = serialize_tlv(buf2 + offset2, client_hello);
+//     if (len_client < 0) exit(1);
+//     offset2 += len_client;
 
-    ssize_t len_nonce = serialize_tlv(buf2 + offset2, server_nonce_tlv);
-    if (len_nonce < 0) exit(1);
-    offset2 += len_nonce;
+//     ssize_t len_nonce = serialize_tlv(buf2 + offset2, server_nonce_tlv);
+//     if (len_nonce < 0) exit(1);
+//     offset2 += len_nonce;
 
-    ssize_t len_cert = serialize_tlv(buf2 + offset2, certificate_tlv);
-    if (len_cert < 0) exit(1);
-    offset2 += len_cert;
+//     ssize_t len_cert = serialize_tlv(buf2 + offset2, certificate_tlv);
+//     if (len_cert < 0) exit(1);
+//     offset2 += len_cert;
 
-    size_t len_ephemeral = serialize_tlv(buf2 + offset2, ephemeral_pk_tlv);
-    if (len_ephemeral < 0) exit(1);
-    offset2 += len_ephemeral;
+//     size_t len_ephemeral = serialize_tlv(buf2 + offset2, ephemeral_pk_tlv);
+//     if (len_ephemeral < 0) exit(1);
+//     offset2 += len_ephemeral;
 
 
 
-        printf("Handshake signature data (%zu bytes):\n", offset2);
-        print_hex(buf2, offset2);
+        // printf("Handshake signature data (%zu bytes):\n", offset2);
+        // print_hex(buf2, offset2);
 
 
 
