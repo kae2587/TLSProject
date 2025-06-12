@@ -145,9 +145,19 @@ ssize_t input_sec(uint8_t* buf, size_t max_length) {
 
     size_t sig_len = sign(signature, sig_data, sig_data_len);
 
+    // ► Dump the raw signature bytes to stderr (or stdout):
+    printf("Handshake signature (%zu bytes):\n", sig_len);
+    print_hex(signature, sig_len);
+
+
     tlv* sig_tlv = create_tlv(HANDSHAKE_SIGNATURE);
     add_val(sig_tlv, signature, sig_len);
     free(sig_data);
+
+
+
+
+
 
     // 5) Server Hello TLV
     server_hello = create_tlv(SERVER_HELLO);
@@ -284,22 +294,35 @@ void output_sec(uint8_t* buf, size_t length) {
 
      server_hello = deserialize_tlv(buf, length);
 
-    tlv* server_nonce_tlv = server_hello->children[0];
-    tlv* certificate_tlv  = server_hello->children[1];
-    tlv* ephemeral_pk_tlv = server_hello->children[2];
-    tlv* signature_tlv    = server_hello->children[3];
+    // tlv* server_nonce_tlv = server_hello->children[0];
+    // tlv* certificate_tlv  = server_hello->children[1];
+    // tlv* ephemeral_pk_tlv = server_hello->children[2];
+    // tlv* signature_tlv    = server_hello->children[3];
+
+    tlv* server_nonce_tlv = get_tlv(server_hello, NONCE);  
+    tlv* certificate_tlv   = get_tlv(server_hello, CERTIFICATE);     
+    tlv* ephemeral_pk_tlv    = get_tlv(server_hello, PUBLIC_KEY);      
+    tlv* signature_tlv      = get_tlv(server_hello, SIGNATURE);       
+    
+
+
+
+        //actual nonce value 
+        uint8_t* server_nonce = server_nonce_tlv->val;
+        //length of the nonce
+        size_t nonce_len = server_nonce_tlv->length;
+
+
 
     tlv* cert_dns_name_tlv = get_tlv(certificate_tlv, DNS_NAME);  // type 0xA1
     tlv* cert_pubkey_tlv   = get_tlv(certificate_tlv, PUBLIC_KEY);     // type 0x02
     tlv* cert_sig_tlv      = get_tlv(certificate_tlv, SIGNATURE);       // type 0xA2
 
 
-    uint8_t *srv_pub = ephemeral_pk_tlv->val;
-    size_t   srv_len = ephemeral_pk_tlv->length;
-    printf("Server ephemeral public key (%zu bytes):\n", srv_len);
-    print_hex(srv_pub, srv_len);
-
-
+    uint8_t* ephemeral_key = ephemeral_pk_tlv->val;
+    size_t ephemeral_len = ephemeral_pk_tlv->length;
+    // load_peer_public_key(ephemeral_key, ephemeral_len);
+    load_ca_public_key("ca_public_key.bin");
 
 
     // Actual values stored in the certificate
@@ -310,6 +333,88 @@ void output_sec(uint8_t* buf, size_t length) {
     uint8_t* sig_val  = cert_sig_tlv->val;
     size_t sig_len    = cert_sig_tlv->length;
 
+
+        uint8_t buf[512];
+        size_t offset = 0;
+        // Serialize the TLVs
+        // The CA signed the full TLV of each child, not just the value of each chile
+        ssize_t len1 = serialize_tlv(buf + offset, cert_dns_name_tlv);
+        if (len1 < 0) exit(1);
+        offset += len1;
+
+        ssize_t len2 = serialize_tlv(buf + offset, cert_pubkey_tlv);
+        if (len2 < 0) exit(1);
+        offset += len2;
+
+        size_t total_len = offset;
+
+        // replicated the data that the server signed over in buf and verify will compute the signature 
+        // and compare it to sig_val
+        if (!verify(sig_val, sig_len, buf, total_len, ec_ca_public_key)) {
+            fprintf(stderr, "Signature is not valid\n");
+            exit(1);
+        } else {
+            printf("Works\n");
+        }
+
+
+    //Check that the certifcate has a valid DNS name that matches the client argument
+        char* cert_dns_str = strndup((char*)dns_val, dns_len);
+        if (strcmp(cert_dns_str, hostname) != 0) {
+            fprintf(stderr, "Error: DNS name mismatch — expected \"%s\", got \"%s\"\n", hostname, cert_dns_str);
+            free(cert_dns_str);
+            exit(2);
+        }
+
+
+// replicated the data that the server signed over in buf2 in the handshake signatureand check with the signature that was passed
+    // Actual value of the signature
+    uint8_t* signature = signature_tlv->val;
+    size_t signature_len  = signature_tlv->length;
+
+   uint8_t buf2[3000];
+    size_t offset2 = 0;
+
+    ssize_t len_client = serialize_tlv(buf2 + offset2, client_hello);
+    if (len_client < 0) exit(1);
+    offset2 += len_client;
+
+    ssize_t len_nonce = serialize_tlv(buf2 + offset2, server_nonce_tlv);
+    if (len_nonce < 0) exit(1);
+    offset2 += len_nonce;
+
+    ssize_t len_cert = serialize_tlv(buf2 + offset2, certificate_tlv);
+    if (len_cert < 0) exit(1);
+    offset2 += len_cert;
+
+    size_t len_ephemeral = serialize_tlv(buf2 + offset2, ephemeral_pk_tlv);
+    if (len_ephemeral < 0) exit(1);
+    offset2 += len_ephemeral;
+
+
+
+        printf("Handshake signature data (%zu bytes):\n", offset2);
+        print_hex(buf2, offset2);
+
+
+
+    // Take some public key sent over the wire and load it as the peer’s public key
+   // load_peer_public_key(cert_pubkey_tlv->val, cert_pubkey_tlv->length);
+
+   // load_peer_public_key(ephemeral_key, ephemeral_len);
+
+    // if (!verify(signature, signature_len, buf2, offset2, ec_peer_public_key)) {
+    //     // fprintf(stderr, "❌ Handshake signature is invalid\n");
+    //     exit(3);
+    // } 
+
+
+
+
+
+    load_peer_public_key(ephemeral_key, ephemeral_len);
+    
+// Implement the message that will be sent to the server
     uint8_t ch_buf[2048];
     ssize_t ch_len = serialize_tlv(ch_buf, client_hello);
     if (ch_len < 0) exit(1);
@@ -337,9 +442,8 @@ void output_sec(uint8_t* buf, size_t length) {
  
 
  
-    load_peer_public_key(srv_pub, srv_len);
 
-   // EVP_PKEY* peer_public_key = return_ec_peer_public_key();
+
 
     derive_secret();
 
@@ -354,7 +458,7 @@ void output_sec(uint8_t* buf, size_t length) {
 uint8_t digest[32]; 
  hmac(digest, combined_buf, combined_len);
 
-;
+
 
 
 

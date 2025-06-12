@@ -1,4 +1,3 @@
 SEND CLIENT HELLO
 RECEIVED SERVER HELLO
-30 59 30 13 06 07 2a 86 48 ce 3d 02 01 06 08 2a 86 48 ce 3d 03 01 07 03 42 00 04 fc 03 03 9a 2d 6c eb 54 ad 58 ea 18 03 90 8d 2c 4b ef ea 3c 64 3b ab bb 32 48 c7 7b 0b 31 32 cc cf d9 ee ea 97 4d c7 c2 65 2c 5a b7 2a 55 76 ac 75 f3 7a 7e b2 c6 ca 79 e5 11 23 a3 04 87 bd ef 
-SEND FINISHED
+Signature is not valid

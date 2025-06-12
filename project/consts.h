@@ -34,6 +34,7 @@
 #define NONCE 0x01
 #define PUBLIC_KEY 0x02
 
+
 #define CERTIFICATE 0xA0
 #define DNS_NAME 0xA1
 #define SIGNATURE 0xA2
