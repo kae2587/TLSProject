@@ -172,7 +172,6 @@ size_t encrypt_data(uint8_t* iv, uint8_t* cipher, const uint8_t* data, size_t si
     int padding_size;
 
     EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
-    generate_nonce(iv, IV_SIZE);
     EVP_EncryptInit_ex(ctx, EVP_aes_256_cbc(), NULL, enc_key, iv);
     EVP_EncryptUpdate(ctx, cipher, &cipher_size, data, size);
     EVP_EncryptFinal_ex(ctx, cipher + cipher_size, &padding_size);
