@@ -302,7 +302,7 @@ void output_sec(uint8_t* buf, size_t length) {
     tlv* server_nonce_tlv = get_tlv(server_hello, NONCE);  
     tlv* certificate_tlv   = get_tlv(server_hello, CERTIFICATE);     
     tlv* ephemeral_pk_tlv    = get_tlv(server_hello, PUBLIC_KEY);      
-    tlv* signature_tlv      = get_tlv(server_hello, SIGNATURE);       
+    tlv* signature_tlv      = get_tlv(server_hello, HANDSHAKE_SIGNATURE);       
     
 
 
@@ -355,22 +355,47 @@ void output_sec(uint8_t* buf, size_t length) {
             exit(1);
         } else {
             printf("Works\n");
-        }
-
-
-    //Check that the certifcate has a valid DNS name that matches the client argument
+        }    //Check that the certifcate has a valid DNS name that matches the client argument
         char* cert_dns_str = strndup((char*)dns_val, dns_len);
         if (strcmp(cert_dns_str, hostname) != 0) {
             fprintf(stderr, "Error: DNS name mismatch — expected \"%s\", got \"%s\"\n", hostname, cert_dns_str);
             free(cert_dns_str);
             exit(2);
         }
+        free(cert_dns_str);
 
+    // Verify handshake signature: client_hello || nonce || cert || ephemeral_pubkey
+    uint8_t handshake_buf[4096];
+    size_t handshake_offset = 0;
 
+    ssize_t len_client = serialize_tlv(handshake_buf + handshake_offset, client_hello);
+    if (len_client < 0) exit(1);
+    handshake_offset += len_client;
 
+    ssize_t len_nonce = serialize_tlv(handshake_buf + handshake_offset, server_nonce_tlv);
+    if (len_nonce < 0) exit(1);
+    handshake_offset += len_nonce;
 
+    ssize_t len_cert = serialize_tlv(handshake_buf + handshake_offset, certificate_tlv);
+    if (len_cert < 0) exit(1);
+    handshake_offset += len_cert;
 
+    ssize_t len_ephemeral = serialize_tlv(handshake_buf + handshake_offset, ephemeral_pk_tlv);
+    if (len_ephemeral < 0) exit(1);
+    handshake_offset += len_ephemeral;
 
+    // Load server's certificate public key for handshake signature verification
+    load_peer_public_key(cert_pubkey_tlv->val, cert_pubkey_tlv->length);
+
+    // Verify handshake signature using server's certificate public key
+    uint8_t* handshake_signature = signature_tlv->val;
+    size_t handshake_sig_len = signature_tlv->length;
+    
+    if (!verify(handshake_signature, handshake_sig_len, handshake_buf, handshake_offset, ec_peer_public_key)) {
+        exit(3); // Bad handshake signature
+    }
+
+    // Now load the ephemeral public key for deriving shared secret
     load_peer_public_key(ephemeral_key, ephemeral_len);
     
 // Implement the message that will be sent to the server

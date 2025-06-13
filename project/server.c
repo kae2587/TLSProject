@@ -66,6 +66,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/select.h>
 #include <unistd.h>
 
 int main(int argc, char** argv) {
@@ -112,9 +113,7 @@ int main(int argc, char** argv) {
 
     uint8_t buf[2048];
     ssize_t len;
-    socklen_t addr_size = sizeof(struct sockaddr_in);
-
-    // 6) Handshake loop
+    socklen_t addr_size = sizeof(struct sockaddr_in);    // 6) Handshake loop
     while (state_sec != DATA_STATE) {
         if (state_sec == SERVER_CLIENT_HELLO_AWAIT ||
             state_sec == SERVER_FINISHED_AWAIT) {
@@ -123,7 +122,9 @@ int main(int argc, char** argv) {
             (struct sockaddr*) &addr, &addr_size);
             if (len > 0) {
                 output_sec(buf, len);
-                state_sec = SERVER_SERVER_HELLO_SEND;
+                if (state_sec == SERVER_CLIENT_HELLO_AWAIT) {
+                    state_sec = SERVER_SERVER_HELLO_SEND;
+                }
             }
         } else {
             // send the next handshake message
@@ -135,15 +136,48 @@ int main(int argc, char** argv) {
                 int status = sendto(client_fd, buf, len, 0,
                                 (struct sockaddr*) &addr, addr_size);
                 fprintf(stderr, "status: %d\n", status);
-
             }
-
         }
     }
 
     fprintf(stderr, "Handshake complete — now in DATA_STATE\n");
 
-    // 7) (Optional) Application I/O loop goes here...
+    // 7) Application I/O loop for encrypted data transfer
+    fd_set read_fds;
+    int max_fd = client_fd > STDIN_FILENO ? client_fd : STDIN_FILENO;
+    
+    while (1) {
+        FD_ZERO(&read_fds);
+        FD_SET(client_fd, &read_fds);
+        FD_SET(STDIN_FILENO, &read_fds);
+        
+        if (select(max_fd + 1, &read_fds, NULL, NULL, NULL) < 0) {
+            perror("select");
+            break;
+        }
+        
+        // Check for data from network (to decrypt and output)
+        if (FD_ISSET(client_fd, &read_fds)) {
+            len = recvfrom(client_fd, buf, sizeof(buf), 0,
+                          (struct sockaddr*) &addr, &addr_size);
+            if (len <= 0) {
+                break; // Connection closed or error
+            }
+            output_sec(buf, len);
+        }
+        
+        // Check for data from stdin (to encrypt and send)
+        if (FD_ISSET(STDIN_FILENO, &read_fds)) {
+            len = input_sec(buf, sizeof(buf));
+            if (len > 0) {
+                if (sendto(client_fd, buf, len, 0,
+                          (struct sockaddr*) &addr, addr_size) != len) {
+                    perror("sendto");
+                    break;
+                }
+            }
+        }
+    }
 
     close(client_fd);
     close(listen_fd);

@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/select.h>
 #include <unistd.h>
 #include <errno.h>
 #include <stdbool.h>
@@ -82,10 +83,42 @@ int main(int argc, char** argv) {
             }
             output_sec(buf, len);
         }
+    }    // At this point, security handshake is complete and we're in DATA_STATE.
+    // Now run the data I/O loop to send/receive application data.
+    
+    fd_set read_fds;
+    int max_fd = sockfd > STDIN_FILENO ? sockfd : STDIN_FILENO;
+    
+    while (1) {
+        FD_ZERO(&read_fds);
+        FD_SET(sockfd, &read_fds);
+        FD_SET(STDIN_FILENO, &read_fds);
+        
+        if (select(max_fd + 1, &read_fds, NULL, NULL, NULL) < 0) {
+            perror("select");
+            break;
+        }
+        
+        // Check for data from network (to decrypt and output)
+        if (FD_ISSET(sockfd, &read_fds)) {
+            len = read(sockfd, buf, sizeof(buf));
+            if (len <= 0) {
+                break; // Connection closed or error
+            }
+            output_sec(buf, len);
+        }
+        
+        // Check for data from stdin (to encrypt and send)
+        if (FD_ISSET(STDIN_FILENO, &read_fds)) {
+            len = input_sec(buf, sizeof(buf));
+            if (len > 0) {
+                if (write(sockfd, buf, len) != len) {
+                    perror("write");
+                    break;
+                }
+            }
+        }
     }
-
-    // At this point, security handshake is complete and we're in DATA_STATE.
-    // TODO: integrate reliability layer (io loop) to send/receive application data.
 
     close(sockfd);
     return 0;
